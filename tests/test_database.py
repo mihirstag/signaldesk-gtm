@@ -1,0 +1,126 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from signaldesk.db.connection import connect_database, database_connection, transaction
+from signaldesk.db.errors import MigrationError
+from signaldesk.db.migration_runner import get_schema_version, initialize_database
+
+
+def test_initialization_tracks_schema_version_and_is_repeatable(
+    database_path: Path,
+) -> None:
+    initialize_database(database_path)
+    with database_connection(database_path) as connection:
+        applied_before = connection.execute(
+            "SELECT version, name, applied_at FROM schema_migrations"
+        ).fetchall()
+        workspace_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            ("workspaces",),
+        ).fetchone()
+
+    initialize_database(database_path)
+    with database_connection(database_path) as connection:
+        applied_after = connection.execute(
+            "SELECT version, name, applied_at FROM schema_migrations"
+        ).fetchall()
+
+    assert get_schema_version(database_path) == 3
+    assert len(applied_before) == 3
+    assert tuple(applied_before[0]) == tuple(applied_after[0])
+    assert workspace_table is not None
+
+
+def test_failed_migration_rolls_back_schema_and_version_marker(
+    database_path: Path,
+    tmp_path: Path,
+) -> None:
+    migration_directory = tmp_path / "migrations"
+    migration_directory.mkdir()
+    (migration_directory / "001_broken_migration.sql").write_text(
+        "CREATE TABLE should_rollback (id INTEGER PRIMARY KEY);\n"
+        "THIS IS NOT VALID SQL;\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(MigrationError, match="Migration 001_broken_migration failed"):
+        initialize_database(database_path, migration_directory)
+
+    with database_connection(database_path) as connection:
+        rolled_back_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            ("should_rollback",),
+        ).fetchone()
+        applied_versions = connection.execute(
+            "SELECT version FROM schema_migrations"
+        ).fetchall()
+
+    assert rolled_back_table is None
+    assert applied_versions == []
+
+
+def test_foreign_keys_are_enabled_and_invalid_references_fail(
+    database_path: Path,
+) -> None:
+    initialize_database(database_path)
+    connection = connect_database(database_path)
+    try:
+        assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        connection.execute(
+            """
+            CREATE TABLE test_workspace_reference (
+                workspace_id INTEGER NOT NULL REFERENCES workspaces(id)
+            )
+            """
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "INSERT INTO test_workspace_reference (workspace_id) VALUES (?)",
+                (999_999,),
+            )
+    finally:
+        connection.close()
+
+    with database_connection(database_path) as next_connection:
+        assert next_connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+
+
+def test_transaction_commits_and_rolls_back(database_path: Path) -> None:
+    initialize_database(database_path)
+    with database_connection(database_path) as connection:
+        with transaction(connection):
+            connection.execute(
+                """
+                INSERT INTO workspaces (
+                    slug, name, company_name, product_name, value_proposition,
+                    target_customer_summary, geography_summary, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "committed-test",
+                    "Committed",
+                    "Committed",
+                    "Product",
+                    "Value",
+                    "Customers",
+                    "Geography",
+                    "2026-01-01T00:00:00+00:00",
+                    "2026-01-01T00:00:00+00:00",
+                ),
+            )
+        with pytest.raises(RuntimeError, match="abort transaction"):
+            with transaction(connection):
+                connection.execute(
+                    "DELETE FROM workspaces WHERE slug = ?",
+                    ("committed-test",),
+                )
+                raise RuntimeError("abort transaction")
+        persisted = connection.execute(
+            "SELECT slug FROM workspaces WHERE slug = ?",
+            ("committed-test",),
+        ).fetchone()
+
+    assert persisted["slug"] == "committed-test"

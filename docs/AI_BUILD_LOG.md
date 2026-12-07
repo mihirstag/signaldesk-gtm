@@ -1,0 +1,77 @@
+# SignalDesk AI Build Log
+
+This log records development workflow, consequential implementation decisions, debugging, and validation. Keep entries factual and concise. Do not record credentials, secrets, or sensitive prospect information.
+
+## 2026-12-07 — Architecture refinements approved
+
+**Workflow:** Updated the approved product specification and phased build plan in response to the requested refinements. No application code was generated, and the MCP configuration was not accessed or changed.
+
+**Decisions recorded:**
+
+- Split lead qualification into an ICP Fit Score and a separate Evidence Confidence measure. Unknown ICP inputs are excluded from fit calculations; no evaluable ICP criteria produce a not-scored state.
+- Defined editable, explainable default ICP signals for both workspaces using only the supplied product context. General Machines has no default geographic rule because its target geography was not specified. Contact-role assumptions remain evidence-based rather than inferred from titles.
+- Kept the existing implementation phases and prioritized the complete Silicon Bricks workflow before configuring the General Machines workspace.
+- Added this development log and clarified that implementation still requires explicit authorization.
+
+**Validation:** Documentation-only update. Confirmed the requested files are present and reviewed the changed scoring and build-sequence sections. No application tests were run because application implementation has not started.
+
+**Next step:** Await user review/authorization before beginning Phase 0.
+
+## 2026-12-07 — Phase 0 implementation
+
+**Scope delivered:** Added the `src/signaldesk` package skeleton, Streamlit entry point and navigation shell, shared design tokens, a startup configuration spinner, Pydantic/.env-backed settings, a configurable local database path, redacting console logging, dependency and package metadata, `.env.example`, `.gitignore`, startup/configuration/navigation tests, and setup instructions in `README.md`. Navigation clearly labels later-phase modules as inactive; the dashboard shows no sample metrics. Configuration resolves the default database path but does not create a database or data directory.
+
+**Security and scope decisions:** Added `.streamlit/config.toml` to bind the development server to `127.0.0.1` and disable usage statistics. The first smoke-test launch used Streamlit's default network binding; after observing network URLs in its startup output, the server was stopped, a loopback-only default was added, and the app was restarted and verified at the local URL. Neither the existing `.agents` folder nor MCP configuration was changed. No Phase 1 work was started.
+
+**Debugging:** The first test run reported 1 failure and 9 passes because a startup-test mock returned `None` where the production logger API returns a `Logger`. Startup now retains the already-configured logger for the error path, and the test uses a logger mock. Pylance also flagged `logging.getLevelName` as deprecated for string-to-level conversion; replaced it with `logging.getLevelNamesMapping()`. The final test run passed.
+
+**Verification performed:**
+
+- Confirmed `.venv` is running Python `3.12.10` and `pyvenv.cfg` identifies the same version.
+- `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` — completed successfully; installed Streamlit 1.68.0, pandas 2.3.3, Pydantic 2.14.4, and pytest 8.4.2 (along with the declared dependencies).
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — completed successfully.
+- `.\.venv\Scripts\python.exe -m pytest -q` — **11 passed**.
+- Pylance Python syntax checks reported no syntax errors; workspace diagnostics returned no issues after the deprecation fix.
+- `.\.venv\Scripts\python.exe -m streamlit run app.py` — server started on `127.0.0.1:8501`; `/_stcore/health` returned HTTP 200 (`ok`), `/` returned HTTP 200, and the browser showed the SignalDesk sidebar and empty states. Confirmed startup did not create the configured SQLite database. The test server was stopped after verification.
+
+**Next step:** Stop for user review. Do not start Phase 1 without a separate instruction.
+
+## 2026-12-07 — Phase 1 database foundation and workspaces
+
+**Scope delivered:** Added short-lived SQLite connection helpers with foreign-key enforcement on every connection, explicit `BEGIN IMMEDIATE` transaction handling, a versioned migration runner and schema tracker, and the initial `workspaces` migration. Added validated workspace domain models, a parameterized repository, a workspace service, idempotent initial records for `general-machines` and `silicon-bricks`, and session-backed active workspace selection defaulting to Silicon Bricks. Startup initializes the configured local database and seeds only missing workspace slugs; saved profile edits are preserved. The Streamlit sidebar now switches workspaces, and the Workspaces page edits company, product, customer, value proposition, and geography profile fields. No Phase 2 functionality was added.
+
+**Implementation decisions and debugging:** Migration statements are executed individually inside transactions rather than through `executescript`, which can implicitly commit. Migration tracking rows are written in the same transaction as their schema changes. The first focused test collection exposed a Python import-name collision between `db/migrations.py` and the `db/migrations/` SQL package; the runner was renamed to `db/migration_runner.py`, and imports were updated. Pylance reported the deprecated `Iterator` annotation pattern for `@contextmanager`; changed the helpers to `Generator` annotations and rechecked the workspace. An initial live HTTP-only smoke check reached Streamlit's static shell before a browser session had executed the app script; connecting with the integrated browser triggered startup, after which the seeded database and workspace-switch interaction were verified.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q` — **24 passed**.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — completed successfully.
+- Pylance workspace diagnostics — **no issues**.
+- Streamlit started on `127.0.0.1:8512` with an isolated temporary database. The health endpoint and app route returned HTTP 200; an interactive browser session showed Silicon Bricks selected by default and successfully switched to General Machines — StoreScore. The live database contained exactly the two expected workspace slugs and schema version 1.
+- Edited the Silicon Bricks workspace name through the live profile form, stopped and restarted Streamlit against the same temporary database, and confirmed the edited name remained visible with the stable `silicon-bricks` slug. The isolated smoke-test databases were removed after verification.
+- Automated Streamlit tests verified default selection, workspace switching, profile page rendering, and profile save. Temporary-database service tests verified duplicate-slug constraints, workspace isolation, repeated startup/seeding, and preservation of an edited profile after database reinitialization.
+- No `.agents` files or MCP configuration were changed.
+
+**Next step:** Stop for user review. Do not start Phase 2 until separately approved.
+
+## 2026-12-08 — Phase 2 lead and company management
+
+**Scope delivered:** Added the Phase 2 companies, contacts, leads, and import-batch schema with workspace/company relationship constraints, normalized duplicate keys, partial unique indexes, and workspace-scoped repositories/services. Added company, contact, lead, and CSV Import UI sections with search/filter/sort, create/edit, relationship selection, column mapping, row validation preview, duplicate warnings, explicit import confirmation, and transactional import summary. Uploaded CSV bytes are handled in memory, and import batches retain only the sanitized filename and summary. No Phase 3 research, scoring, or email functionality was added.
+
+**Data integrity and debugging decisions:** The contact model's validated full-name derivation supports either name component or an explicit name. Review of the database constraints showed the earlier schema still rejected a contact with only a last name, so migration `003_allow_partial_contact_names.sql` rebuilds the contacts/leads tables transactionally, relaxes only that constraint, and preserves existing contact/lead IDs and relationships. A migration-upgrade test verifies existing rows, lead links, and foreign-key integrity. A live CSV smoke-test initially used misaligned blank columns; the row was rejected with clear field-specific validation errors. The test file was corrected and the UI preview/confirmation/import succeeded. The workspace isolation UI test was aligned with the actual Leads empty-state text.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q -W error tests\test_lead_management.py tests\test_imports.py tests\test_lead_management_ui.py tests\test_app_startup.py tests\test_app_shell.py` — **32 passed**.
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **50 passed**. Warnings were treated as errors.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — completed successfully.
+- Started Streamlit on `127.0.0.1:8537` with `SIGNALDESK_DB_PATH` set to a unique temporary database; `/_stcore/health` returned `ok`.
+- Through the browser, created and edited a company, created and edited a contact, created and edited a company-only lead, and imported a valid CSV after preview and explicit confirmation. The import summary reported 1 total/valid row, 1 company, 1 contact, 1 lead, 0 duplicates, and 0 rejected rows. A separate duplicate-domain CSV preview reported 2 duplicate rows and 0 valid rows; it was not committed.
+- Switched to General Machines and confirmed its Companies view was empty; switched back to Silicon Bricks and confirmed its data remained available.
+- Stopped and restarted Streamlit against the same temporary database. Startup applied migration version 3. The Companies view showed the persisted records; a read-only database check confirmed 2 workspaces, 2 companies, 2 contacts, 2 leads, 1 import batch, schema version 3, and no `PRAGMA foreign_key_check` violations. The migration test separately verified that contact and lead relationships survive a version-2 upgrade.
+- Tests use temporary databases; no configured application database was migrated. No network calls, emails, MCP configuration, or `.agents` files were used or changed.
+
+**Next step:** Stop for user review. Do not start Phase 3 until separately approved.

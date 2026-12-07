@@ -1,0 +1,51 @@
+"""Streamlit entry point for SignalDesk."""
+
+import streamlit as st
+
+from signaldesk.config import ConfigurationError, Settings, load_settings
+from signaldesk.db.errors import DatabaseError
+from signaldesk.db.migration_runner import initialize_database
+from signaldesk.logging_config import configure_logging
+from signaldesk.services.imports import ImportService
+from signaldesk.services.leads import LeadService
+from signaldesk.services.workspaces import WorkspaceService
+from signaldesk.ui.app_shell import render_app
+
+
+def main() -> None:
+    """Validate startup configuration and render the initial application shell."""
+    st.set_page_config(
+        page_title="SignalDesk",
+        page_icon="S",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    logger = configure_logging()
+
+    try:
+        with st.spinner("Loading local configuration..."):
+            settings: Settings = load_settings()
+            initialize_database(settings.database_path)
+            workspace_service = WorkspaceService(settings.database_path)
+            workspace_service.ensure_initial_workspaces()
+            lead_service = LeadService(settings.database_path)
+            import_service = ImportService(settings.database_path)
+    except ConfigurationError as exc:
+        logger.error("Invalid application configuration: %s", exc)
+        st.title("SignalDesk")
+        st.error("SignalDesk could not start because its configuration is invalid.")
+        st.caption(str(exc))
+        return
+    except DatabaseError as exc:
+        logger.exception("Unable to initialize the SignalDesk database.")
+        st.title("SignalDesk")
+        st.error("SignalDesk could not initialize its local database.")
+        st.caption(str(exc))
+        return
+
+    configure_logging(settings.log_level)
+    render_app(workspace_service, lead_service, import_service)
+
+
+if __name__ == "__main__":
+    main()

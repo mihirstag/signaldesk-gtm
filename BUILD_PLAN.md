@@ -1,0 +1,193 @@
+# SignalDesk Build Plan
+
+## Status and working agreement
+
+**Status: Phases 0–2 complete; awaiting user review. Phase 3 has not started.**
+
+This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work proceeds in small, testable increments. Each phase must pass its focused tests before the next dependent phase begins. The application code, local database, and secrets remain separate from the user's MCP configuration.
+
+## Delivery sequence
+
+### Phase 0 — Project bootstrap and conventions
+
+**Deliverables**
+
+- Python package skeleton, Streamlit entry point, dependency manifest, `.env.example`, and `.gitignore`.
+- `docs/AI_BUILD_LOG.md` maintained for implementation decisions, debugging, and actual test outcomes; never include secrets or sensitive prospect information.
+- Environment-backed settings and local database-path configuration.
+- Basic logging with safe redaction conventions.
+- Minimal app shell with navigation and explicit empty states; no fake dashboard metrics.
+
+**Verification**
+
+- Import/startup smoke test.
+- Confirm settings load without requiring optional API credentials.
+- Confirm `.env`, local SQLite files (including WAL/SHM), virtual environments, caches, and generated files are ignored.
+
+### Phase 1 — Database foundation and workspaces
+
+**Status: Complete.**
+
+**Deliverables**
+
+- Versioned migrations, SQLite connection/transaction helpers, repositories, and typed domain models.
+- Workspace seed for General Machines — StoreScore and Silicon Bricks. Seed Silicon Bricks as the first demonstration workspace; both workspace records exist from the start.
+- Workspace selector/context and a basic workspace profile view.
+
+**Verification**
+
+- Migration is repeatable and records schema version.
+- Foreign keys are enabled and invalid references fail.
+- Repository tests verify workspace isolation, transactions, and constraints using a temporary SQLite database.
+
+### Phase 2 — Lead and company management
+
+**Status: Complete.**
+
+**Deliverables**
+
+- Versioned schema for companies, contacts, leads, and import batches, with workspace/company foreign-key constraints, normalized duplicate keys, and indexes.
+- Workspace-scoped company/contact/lead repositories and services with manual create/edit, retrieval, search, filtering, and sorting.
+- Streamlit Companies, Contacts, Leads, and CSV Import sections with duplicate/error notices and clear empty states.
+- Bounded CSV validation and configurable header mapping, row-level preview, duplicate review, explicit confirmation, transactional commit, and import summary. Uploaded files and raw rejected rows are not persisted.
+- Forward-only migration preserving existing contact and lead records while allowing a contact's full name to be derived from either name part.
+
+**Verification**
+
+- Automated tests cover company/contact/lead CRUD, email/URL validation and normalization, duplicate handling, malformed headers/encoding, size and row limits, invalid rows, preview/commit summaries, transaction rollback, migration preservation, and workspace/relationship isolation.
+- Full suite: `.\.venv\Scripts\python.exe -m pytest -q -W error` — 50 passed.
+- Dependency check: `.\.venv\Scripts\python.exe -m pip check` — no broken requirements.
+- Compilation: `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
+- Live Streamlit smoke test used an isolated temporary database. Verified manual company/contact/lead create and edit, CSV preview and confirmed import, duplicate-domain warning, workspace isolation, and data persistence after restarting the app. Migration 003 applied on restart; preserved records passed `PRAGMA foreign_key_check`.
+
+### Phase 3 — Website research and evidence provenance
+
+**Deliverables**
+
+- URL/DNS/IP validation and safe request configuration.
+- Robots-aware bounded fetcher with timeout, page/response limits, and explicit fetch outcomes.
+- Static HTML parser and source-backed finding persistence.
+- Research UI showing source URL, excerpt, finding type, and research timestamp.
+
+**Verification**
+
+- Unit tests for invalid schemes, credentials in URLs, localhost/private/reserved IPs, unsafe DNS results, redirect policy, size/time limits, robots exclusions, and parse failures.
+- Use mocked HTTP/DNS responses for tests; normal automated tests make no real network calls.
+- Confirm a failed or empty fetch creates no fabricated finding and UI presents the failure accurately.
+
+### Phase 4 — ICP configuration and explainable scoring
+
+**Deliverables**
+
+- Workspace-specific, versioned ICP rule sets and editor, with Silicon Bricks' editable defaults configured first.
+- Deterministic 0–100 ICP Fit Score that evaluates only known signals; unknown rules do not count as misses, and no evaluable criteria produce an explicit not-scored result.
+- Separate Evidence Confidence assessment for evidence coverage, attribution, and freshness; it never contributes to fit.
+- Persisted independent snapshots and per-criterion explanations for both measures.
+- Lead score view with observed data, unknown-data status, evaluated-rule coverage, and source links.
+
+**Verification**
+
+- Test each fit criterion, unknown-data exclusion from both numerator and denominator, not-scored behavior when nothing is evaluable, evidence linkage, rule-set versioning, and 0/100 bounds.
+- Verify Evidence Confidence changes do not alter ICP Fit Score and missing public data never reduces fit.
+- Verify rule changes create a new explanation snapshot without modifying earlier snapshots.
+- Configure and validate Silicon Bricks defaults in this phase; apply the General Machines defaults only after the Silicon Bricks end-to-end demonstration passes in Phase 9.
+
+### Phase 5 — Email Studio and optional LLM adapter
+
+**Deliverables**
+
+- Deterministic template fallback with two subject lines and required email structure.
+- Provider interface and one optional HTTP-backed LLM adapter, configured only through environment variables.
+- Draft persistence with generation method/model and evidence links.
+- Email Studio UI with preview, edit, copy, and generation-source label.
+
+**Verification**
+
+- Unit tests verify template completeness and that only eligible sourced facts can personalize the message.
+- Mock-provider tests cover valid output, malformed output, timeout, provider error, and missing credentials.
+- Confirm provider failure is explicit; template generation is an explicit user choice rather than a silent fallback.
+- Confirm provider credentials are absent from database rows, logs, and committed files.
+
+### Phase 6 — Campaigns, approval, events, and suppression
+
+**Deliverables**
+
+- Campaign CRUD and workspace ownership.
+- Draft approval and manual outreach-event recording.
+- Supported lifecycle labels, event-history view, and current-state derivation.
+- Global suppression records and checks at draft, approval, and sent-event boundaries.
+- No email-sending function or bulk-send integration.
+
+**Verification**
+
+- Integration tests exercise draft → approved → manually recorded sent → reply/positive reply/meeting and bounce/unsubscribe scenarios.
+- Test that sending cannot be recorded before approval and is blocked for suppressed email addresses across either workspace.
+- Test that unsubscribe and bounce create active suppression; reactivation requires an explicit action.
+- Code-level verification confirms application services contain no mail transport or automatic send path.
+
+### Phase 7 — Analytics from actual records
+
+**Deliverables**
+
+- Workspace/campaign/date filters and dashboard metric cards/charts.
+- Counts for leads, qualified leads, drafts, sent, replies, positive replies, meetings, and bounces.
+- Bounce, reply, and positive-reply rates with sent-event denominators.
+- Empty-data and synthetic-data labels.
+
+**Verification**
+
+- Focused analytics tests with controlled event fixtures verify every count, filter boundary, denominator, zero-denominator `N/A`, and synthetic-data disclosure.
+- Ensure draft/approval events are never counted as sent and no rate depends on opens.
+- No synthetic outreach results are included in seed data.
+
+### Phase 8 — Deliverability diagnostics
+
+**Deliverables**
+
+- Bounded DNS checks for SPF, optional selector-specific DKIM, DMARC, and MX.
+- Per-check `found`, `not found`, `lookup error`, and `not checked` states.
+- UI explanation that DNS records do not guarantee inbox placement.
+
+**Verification**
+
+- Tests use a mocked resolver for valid records, missing records, malformed input, and DNS timeouts/errors.
+- Confirm no test sends email and no diagnostic result claims inbox placement.
+
+### Phase 9 — Integration, usability, and release readiness
+
+**Deliverables**
+
+- Consistent typography, spacing, navigation, responsive layouts, and shared UI states.
+- First complete and demonstrate the Silicon Bricks workflow end to end: lead intake, safe research, separate fit/confidence results, evidence-backed draft, human approval, manual event recording, analytics, and deliverability diagnostics.
+- After that workflow passes, configure the same system with the General Machines — StoreScore ICP defaults and verify its separate workspace workflow.
+- Optional synthetic demo seed command and conspicuous synthetic labels, if a demo dataset is useful.
+- Setup/run instructions and final dependency/version review.
+- End-to-end workflow polish and error-message review.
+
+**Verification**
+
+- Run the full pytest suite, static checks selected for the final dependency set, and manual Streamlit smoke test.
+- Exercise the Silicon Bricks journey first and then the General Machines journey using an isolated temporary database.
+- Review every dashboard value against persisted rows/events and verify no fabricated performance.
+- Inspect the Git diff for secrets, local databases, raw uploads, MCP configuration changes, and unrelated files.
+
+## Initial vertical slice
+
+Phases 0–2 are complete. The initial vertical slice is verified in the Silicon Bricks workspace: start the app → create/edit a company, contact, and lead → import a reviewed CSV → retrieve the persisted data. General Machines remains isolated and ready for later configuration. Wait for user review before beginning Phase 3.
+
+## Testing strategy
+
+- Keep pure business-logic tests fast and network-free.
+- Use a fresh temporary SQLite database per test; test migrations and real SQL constraints rather than mocking the persistence layer.
+- Mock DNS, HTTP, and LLM interfaces at service boundaries.
+- Add integration tests for critical user workflows and cross-workspace/suppression invariants.
+- For UI behavior, prefer small service-level tests plus a manual Streamlit smoke test unless an automated browser harness is already available.
+- Run the narrowest tests for each phase, then the full suite at release readiness. Report actual command and outcome; do not infer passing tests from code inspection.
+
+## Scope guardrails
+
+- Do not implement email delivery, bulk send, open tracking, scraping behind access controls, or automatic data enrichment from third-party lead databases.
+- Do not add user accounts, hosted multi-tenancy, background workers, or deployment infrastructure in the initial local-first release.
+- Do not seed invented analytics or claim that diagnostics guarantee inbox delivery.
+- Keep MCP configuration untouched and outside the app's settings/database paths.
+- Do not begin Phase 3 or any later implementation until the user explicitly authorizes that phase.
