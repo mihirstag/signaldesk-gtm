@@ -7,6 +7,7 @@ from signaldesk.db.errors import DatabaseError
 from signaldesk.db.migration_runner import initialize_database
 from signaldesk.logging_config import configure_logging
 from signaldesk.services.imports import ImportService
+from signaldesk.services.email import EmailService
 from signaldesk.services.leads import LeadService
 from signaldesk.services.research import ResearchService
 from signaldesk.services.scoring import ScoringService
@@ -40,6 +41,15 @@ def main() -> None:
             scoring_service.ensure_initial_configurations(
                 workspace_service.list_workspaces()
             )
+            email_service = EmailService(
+                settings.database_path,
+                openai_api_key=(
+                    settings.openai_api_key.get_secret_value()
+                    if settings.openai_api_key is not None
+                    else None
+                ),
+                openai_model=settings.openai_model,
+            )
     except ConfigurationError as exc:
         logger.error("Invalid application configuration: %s", exc)
         st.title("SignalDesk")
@@ -60,6 +70,7 @@ def main() -> None:
         import_service,
         research_service,
         scoring_service,
+        email_service,
     )
 
 

@@ -113,3 +113,23 @@ This log records development workflow, consequential implementation decisions, d
 - No dependencies were added. No `.agents` files or MCP configuration were changed.
 
 **Next step:** Stop for user review. Do not start Phase 4 until separately approved.
+
+## 2026-12-08 — Phase 5 Email Studio and optional LLM adapter
+
+**Scope delivered:** Added migration `006_create_email_drafts.sql`, typed email generation/draft models, deterministic templates for both workspaces, an optional Requests-backed OpenAI Responses adapter, workspace-scoped draft/evidence persistence, optional OpenAI environment settings, and the Email Studio page. Drafts are editable and retain generation method, model identifier, UTC timestamps, and exact source-backed research finding associations. No campaign, outreach event, approval workflow, or email-sending capability was added.
+
+**Evidence and privacy decisions:** Only fetched, source-backed `extracted_fact` findings for the selected lead's company/workspace are eligible. Selected evidence IDs are checked before generation and again before persistence; database triggers enforce evidence eligibility and lead/company consistency. OpenAI mode sends only product context and user-selected finding claims/IDs, and accepts at most one exact selected claim. The application composes both subject lines, greeting, body, CTA, and sign-off locally; no free-form model text is used as prospect claims. Contact name, email, phone, LinkedIn URL, and source URLs are not sent to OpenAI. The API key is optional, stored as a secret setting, and never written to draft rows. Provider failures are explicit and do not trigger template fallback.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **148 passed**; warnings were treated as errors.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — completed successfully.
+- Migration upgrade and rollback, workspace isolation, evidence integrity, draft persistence/edit/retrieval, template behavior, provider response/error handling, and privacy payload checks passed in tests using temporary databases and mocked external dependencies.
+- Pylance syntax checks passed for the new Phase 5 modules. Workspace diagnostics reported no findings in Phase 5 files; remaining diagnostics are pre-existing unused imports/fixture arguments in the lead repository and `tests/test_imports.py`.
+- Started Streamlit on `127.0.0.1:8742` with a temporary database under the system temp directory. The isolated fixture used a mocked research fetcher. In Silicon Bricks, selected evidence, generated and saved a template draft without an API key, edited it, restarted Streamlit against the same database, and reloaded the draft with its source association. The temporary database was at schema version 6 with no foreign-key violations. Switching to General Machines showed an empty Email Studio, confirming workspace separation.
+- No OpenAI API request, real website request, or email send was performed. The configured application database, `.agents`, and MCP configuration were not changed.
+
+**Limitations:** OpenAI behavior was validated with mocked HTTP responses only; a real API key/model request was not made. OpenAI mode intentionally uses the model only to select an exact user-selected evidence claim; all email wording is generated locally to prevent unsupported model-written claims. Existing Phase 3 Requests DNS-rebinding/connection-pinning limitations remain as documented.
+
+**Next step:** Stop for user review. Do not start Phase 6 until separately approved.

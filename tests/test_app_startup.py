@@ -19,6 +19,7 @@ def test_main_validates_settings_before_rendering(monkeypatch) -> None:
     import_service = Mock()
     research_service = Mock()
     scoring_service = Mock()
+    email_service = Mock()
 
     monkeypatch.setattr(app.st, "set_page_config", set_page_config)
     monkeypatch.setattr(app.st, "spinner", spinner)
@@ -38,6 +39,7 @@ def test_main_validates_settings_before_rendering(monkeypatch) -> None:
         "ScoringService",
         Mock(return_value=scoring_service),
     )
+    monkeypatch.setattr(app, "EmailService", Mock(return_value=email_service))
     monkeypatch.setattr(app, "render_app", render_app)
 
     app.main()
@@ -55,6 +57,7 @@ def test_main_validates_settings_before_rendering(monkeypatch) -> None:
         import_service,
         research_service,
         scoring_service,
+        email_service,
     )
 
 

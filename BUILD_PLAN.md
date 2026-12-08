@@ -2,7 +2,7 @@
 
 ## Status and working agreement
 
-**Status: Phases 0–4 complete; awaiting user review before Phase 5.**
+**Status: Phases 0–5 complete; awaiting user review before Phase 6.**
 
 This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work proceeds in small, testable increments. Each phase must pass its focused tests before the next dependent phase begins. The application code, local database, and secrets remain separate from the user's MCP configuration.
 
@@ -105,23 +105,30 @@ This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work 
 - Compilation: `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
 - Live Streamlit smoke test used an isolated temporary database. Saved a new Silicon Bricks rule-set version, created a company, contact, and lead, and inspected the lead score breakdown: ICP Fit Score 100, Qualified at threshold 71, evaluated weight 75/100, Evidence Confidence 0, and the unknown project/activity criterion excluded from scoring. The zero confidence correctly reflected the absence of source-backed research in this smoke-test database.
 - Automated Streamlit tests verify configuration save/versioning and score UI rendering. Service/repository and migration tests use temporary SQLite databases; no configured application database was migrated.
-- Phase 5 has not been started.
+- Phase 5 Email Studio implementation and verification are recorded below.
 
 ### Phase 5 — Email Studio and optional LLM adapter
 
+**Status: Complete.**
+
 **Deliverables**
 
-- Deterministic template fallback with two subject lines and required email structure.
-- Provider interface and one optional HTTP-backed LLM adapter, configured only through environment variables.
-- Draft persistence with generation method/model and evidence links.
-- Email Studio UI with preview, edit, copy, and generation-source label.
+- Migration `006_create_email_drafts.sql` adds workspace/lead-scoped email drafts and exact research-finding associations, with constraints and triggers enforcing source-backed evidence ownership.
+- Typed, bounded generation/edit/draft models and deterministic templates for both workspaces, including generic non-personalized drafts when no evidence is selected.
+- Explicit Template and optional OpenAI Responses API modes. OpenAI receives only workspace product context and user-selected extracted claims/IDs, and may select at most one exact claim. All subject/body wording is composed locally; the provider cannot supply unsupported free-form prospect claims.
+- Optional `OPENAI_API_KEY` and `OPENAI_MODEL` configuration. Credentials are held as secret settings, never persisted, and are not required for application startup or Template mode.
+- Email Studio UI for company/lead selection, evidence inspection and selection, generation mode, preview/edit, draft persistence/retrieval, source links, and explicit provider-unavailable/errors. It never sends email.
 
 **Verification**
 
-- Unit tests verify template completeness and that only eligible sourced facts can personalize the message.
-- Mock-provider tests cover valid output, malformed output, timeout, provider error, and missing credentials.
-- Confirm provider failure is explicit; template generation is an explicit user choice rather than a silent fallback.
-- Confirm provider credentials are absent from database rows, logs, and committed files.
+- Full suite: `.\.venv\Scripts\python.exe -m pytest -q -W error` — **148 passed**.
+- Dependency check: `.\.venv\Scripts\python.exe -m pip check` — no broken requirements.
+- Compilation: `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
+- Migration tests cover schema upgrade, rollback, foreign-key constraints, and evidence eligibility using temporary databases. Workspace isolation, provider errors/timeouts/authentication/malformed responses, privacy payload contents, deterministic output, evidence provenance, and draft create/edit/retrieve are covered.
+- OpenAI tests use mocked HTTP; no real API request or email send occurred. Website and DNS tests remain mocked as well.
+- Pylance syntax checks passed for the new Phase 5 Python modules. Workspace diagnostics reported no Phase 5 findings; existing unused-import/fixture-argument warnings remain in `src/signaldesk/db/repositories/leads.py` and `tests/test_imports.py`.
+- Manual Streamlit verification used an isolated temporary database. In Silicon Bricks, selected a source-backed finding, generated a template draft without an API key, saved and edited it, restarted Streamlit against the same database, and reloaded the draft with its evidence link. The database reported schema version 6 and no foreign-key violations. Switching to General Machines showed no Silicon Bricks company or draft. The research fixture was created with a mocked fetcher; no public site was contacted.
+- The configured application database was not used or migrated. No MCP configuration or `.agents` files were changed.
 
 ### Phase 6 — Campaigns, approval, events, and suppression
 
@@ -188,7 +195,7 @@ This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work 
 
 ## Initial vertical slice
 
-Phases 0–4 are complete. The local workflow includes lead intake, reviewed CSV import, isolated research persistence with mocked website responses, and workspace-specific ICP configuration and scoring. General Machines and Silicon Bricks have separate default rule sets. Wait for user review before beginning Phase 5.
+Phases 0–5 are complete. The local workflow includes lead intake, reviewed CSV import, isolated research persistence with mocked website responses, workspace-specific ICP configuration/scoring, and evidence-backed email drafts. General Machines and Silicon Bricks have separate defaults and workspace-isolated records. Wait for user review before beginning Phase 6.
 
 ## Testing strategy
 
@@ -205,4 +212,4 @@ Phases 0–4 are complete. The local workflow includes lead intake, reviewed CSV
 - Do not add user accounts, hosted multi-tenancy, background workers, or deployment infrastructure in the initial local-first release.
 - Do not seed invented analytics or claim that diagnostics guarantee inbox delivery.
 - Keep MCP configuration untouched and outside the app's settings/database paths.
-- Do not begin Phase 5 or any later implementation until the user explicitly authorizes that phase.
+- Do not begin Phase 6 or any later implementation until the user explicitly authorizes that phase.

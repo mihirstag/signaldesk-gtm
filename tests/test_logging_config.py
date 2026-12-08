@@ -9,7 +9,7 @@ def test_sensitive_data_filter_redacts_credentials_and_email_addresses() -> None
         level=logging.ERROR,
         pathname=__file__,
         lineno=1,
-        msg="api_key=sk-example Bearer abc.def email person@example.com",
+        msg="api_key=unit-test-token Bearer abc.def email person@example.com",
         args=(),
         exc_info=None,
     )
@@ -17,7 +17,7 @@ def test_sensitive_data_filter_redacts_credentials_and_email_addresses() -> None
     assert SensitiveDataFilter().filter(record)
     message = record.getMessage()
 
-    assert "sk-example" not in message
+    assert "unit-test-token" not in message
     assert "abc.def" not in message
     assert "person@example.com" not in message
     assert "[REDACTED]" in message

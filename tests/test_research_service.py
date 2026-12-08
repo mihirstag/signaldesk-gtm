@@ -74,9 +74,9 @@ def test_research_migration_is_versioned_and_idempotent(
 ) -> None:
     database_path, _, _ = research_database
 
-    assert get_schema_version(database_path) == 5
+    assert get_schema_version(database_path) == 6
     initialize_database(database_path)
-    assert get_schema_version(database_path) == 5
+    assert get_schema_version(database_path) == 6
 
 
 def test_persists_run_pages_and_source_backed_findings(research_database) -> None:

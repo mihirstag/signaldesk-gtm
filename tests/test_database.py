@@ -27,8 +27,8 @@ def test_initialization_tracks_schema_version_and_is_repeatable(
             "SELECT version, name, applied_at FROM schema_migrations"
         ).fetchall()
 
-    assert get_schema_version(database_path) == 5
-    assert len(applied_before) == 5
+    assert get_schema_version(database_path) == 6
+    assert len(applied_before) == 6
     assert tuple(applied_before[0]) == tuple(applied_after[0])
     assert workspace_table is not None
 

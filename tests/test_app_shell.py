@@ -5,6 +5,7 @@ from streamlit.testing.v1 import AppTest
 from signaldesk.db.migration_runner import initialize_database
 from signaldesk.domain.leads import CompanyInput, LeadInput
 from signaldesk.services.leads import LeadService
+from signaldesk.services.email import EmailService
 from signaldesk.services.scoring import ScoringService
 from signaldesk.services.workspaces import WorkspaceService
 
@@ -91,6 +92,76 @@ def test_icp_configuration_ui_saves_a_new_persistent_version(
     assert configuration.rule_set.version == 2
     assert configuration.rule_set.qualification_threshold == 85
     assert any("Saved ICP configuration version 2" in item.value for item in app.success)
+    assert not app.exception
+
+
+def test_email_studio_generates_saves_and_edits_template_draft(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "signaldesk.sqlite3"
+    monkeypatch.setenv("SIGNALDESK_DB_PATH", str(database_path))
+    initialize_database(database_path)
+    workspaces = WorkspaceService(database_path)
+    workspaces.ensure_initial_workspaces()
+    workspace_id = workspaces.get_workspace("silicon-bricks").id
+    leads = LeadService(database_path)
+    company = leads.create_company(
+        workspace_id,
+        CompanyInput(name="Email Studio UI test company"),
+    )
+    lead = leads.create_lead(
+        workspace_id,
+        LeadInput(company_id=company.id),
+    )
+    app_path = Path(__file__).resolve().parents[1] / "app.py"
+    app = AppTest.from_file(str(app_path)).run(timeout=10)
+    app.sidebar.radio[0].set_value("Email Studio").run(timeout=10)
+
+    assert app.title[0].value == "Email Studio"
+    assert any("never sends email" in item.value for item in app.info)
+    app.button(key=f"generate_email_{workspace_id}_{lead.id}").click().run(timeout=10)
+    assert any(
+        element.value.startswith("A quick note about")
+        for element in app.code
+    )
+    editor_key = f"email_editor_{workspace_id}_{lead.id}"
+    app.text_input(key=f"{editor_key}_subject_a").set_value("Preserve this work").run(
+        timeout=10
+    )
+    app.radio(key=f"email_generation_mode_{workspace_id}_{lead.id}").set_value(
+        "OpenAI API"
+    ).run(timeout=10)
+    app.button(key=f"generate_email_{workspace_id}_{lead.id}").click().run(timeout=10)
+    assert any("Set OPENAI_API_KEY" in item.value for item in app.error)
+    assert (
+        app.text_input(key=f"{editor_key}_subject_a").value
+        == "Preserve this work"
+    )
+    app.radio(key=f"email_generation_mode_{workspace_id}_{lead.id}").set_value(
+        "Template"
+    ).run(timeout=10)
+    next(
+        button for button in app.button if button.label == "Save as draft"
+    ).click().run(timeout=10)
+
+    saved = EmailService(database_path).list_drafts(workspace_id, lead_id=lead.id)
+    assert len(saved) == 1
+    assert saved[0].generation_method == "template"
+    assert saved[0].status == "draft"
+
+    app.button(key=f"load_email_draft_{workspace_id}_{lead.id}").click().run(timeout=10)
+    app.text_input(key=f"{editor_key}_subject_a").set_value("Edited UI subject")
+    app.text_input(key=f"{editor_key}_subject_b").set_value("Alternative UI subject")
+    app.text_area(key=f"{editor_key}_body").set_value("Edited UI body.")
+    next(
+        button for button in app.button if button.label == "Save draft edits"
+    ).click().run(timeout=10)
+
+    updated = EmailService(database_path).get_draft(workspace_id, saved[0].id)
+    assert updated.subject_a == "Edited UI subject"
+    assert updated.subject_b == "Alternative UI subject"
+    assert updated.body == "Edited UI body."
     assert not app.exception
 
 

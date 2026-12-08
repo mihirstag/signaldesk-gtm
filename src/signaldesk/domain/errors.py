@@ -37,6 +37,26 @@ class ICPConfigurationNotFoundError(LookupError):
     """Raised when a workspace has no active ICP configuration."""
 
 
+class EmailDraftNotFoundError(LookupError):
+    """Raised when an email draft is unavailable in the requested workspace."""
+
+
+class EmailDraftNotEditableError(ValueError):
+    """Raised when a non-draft email cannot be edited."""
+
+
+class EmailEvidenceError(ValueError):
+    """Raised when selected email evidence is not eligible for the lead."""
+
+
+class EmailProviderUnavailableError(RuntimeError):
+    """Raised when optional provider settings are not configured."""
+
+
+class EmailProviderError(RuntimeError):
+    """Raised when an optional provider fails or returns invalid content."""
+
+
 class DuplicateCompanyDomainError(ValueError):
     """Raised when a workspace already contains the normalized company domain."""
 

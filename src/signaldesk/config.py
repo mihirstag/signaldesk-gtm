@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Literal, Mapping
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SecretStr,
+    ValidationError,
+    field_validator,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,12 +30,21 @@ class Settings(BaseModel):
     environment: Literal["development", "test", "production"] = "development"
     database_path: Path
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    openai_api_key: SecretStr | None = None
+    openai_model: str | None = None
 
     @field_validator("log_level", mode="before")
     @classmethod
     def normalize_log_level(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip().upper()
+        return value
+
+    @field_validator("openai_model", mode="before")
+    @classmethod
+    def normalize_openai_model(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
         return value
 
 
@@ -60,6 +75,8 @@ def load_settings(
             environment=values.get("SIGNALDESK_ENVIRONMENT", "development").strip(),
             database_path=configured_path.resolve(),
             log_level=values.get("SIGNALDESK_LOG_LEVEL", "INFO"),
+            openai_api_key=values.get("OPENAI_API_KEY") or None,
+            openai_model=values.get("OPENAI_MODEL") or None,
         )
     except ValidationError as exc:
         details = "; ".join(
