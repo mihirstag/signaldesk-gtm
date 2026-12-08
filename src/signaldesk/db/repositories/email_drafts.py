@@ -20,6 +20,7 @@ from signaldesk.domain.errors import (
     EmailDraftNotEditableError,
     EmailDraftNotFoundError,
     EmailEvidenceError,
+    EmailSuppressedError,
     LeadNotFoundError,
 )
 
@@ -84,6 +85,43 @@ class EmailDraftRepository:
             raise
         except sqlite3.Error as exc:
             raise DatabaseError("Unable to load email generation context.") from exc
+
+    def ensure_lead_not_suppressed(self, workspace_id: int, lead_id: int) -> None:
+        try:
+            with database_connection(self._database_path) as connection:
+                lead = connection.execute(
+                    """
+                    SELECT l.id
+                    FROM leads AS l
+                    WHERE l.id = ? AND l.workspace_id = ?
+                    """,
+                    (lead_id, workspace_id),
+                ).fetchone()
+                if lead is None:
+                    raise LeadNotFoundError(
+                        f"Lead {lead_id} is not available in this workspace."
+                    )
+                suppressed = connection.execute(
+                    """
+                    SELECT 1
+                    FROM leads AS l
+                    JOIN contacts AS ct
+                      ON ct.id = l.contact_id AND ct.company_id = l.company_id
+                    JOIN suppression_records AS sr
+                      ON sr.normalized_email = ct.normalized_email
+                     AND sr.reactivated_at IS NULL
+                    WHERE l.id = ? AND l.workspace_id = ?
+                    """,
+                    (lead_id, workspace_id),
+                ).fetchone()
+            if suppressed is not None:
+                raise EmailSuppressedError(
+                    "This contact is suppressed and cannot receive new email drafts."
+                )
+        except (DatabaseError, EmailSuppressedError, LeadNotFoundError):
+            raise
+        except sqlite3.Error as exc:
+            raise DatabaseError("Unable to check contact suppression status.") from exc
 
     def list_drafts(
         self,
@@ -172,6 +210,23 @@ class EmailDraftRepository:
                         raise LeadNotFoundError(
                             f"Lead {lead_id} is not available in this workspace."
                         )
+                    suppressed = connection.execute(
+                        """
+                        SELECT 1
+                        FROM leads AS l
+                        JOIN contacts AS ct
+                          ON ct.id = l.contact_id AND ct.company_id = l.company_id
+                        JOIN suppression_records AS sr
+                          ON sr.normalized_email = ct.normalized_email
+                         AND sr.reactivated_at IS NULL
+                        WHERE l.id = ? AND l.workspace_id = ?
+                        """,
+                        (lead_id, workspace_id),
+                    ).fetchone()
+                    if suppressed is not None:
+                        raise EmailSuppressedError(
+                            "This contact is suppressed and cannot receive new email drafts."
+                        )
                     self._validate_evidence_ids(
                         connection,
                         workspace_id,
@@ -216,6 +271,7 @@ class EmailDraftRepository:
             DatabaseError,
             EmailDraftNotFoundError,
             EmailEvidenceError,
+            EmailSuppressedError,
             LeadNotFoundError,
         ):
             raise

@@ -23,6 +23,7 @@ from signaldesk.domain.errors import (
     EmailDraftNotEditableError,
     EmailDraftNotFoundError,
     EmailEvidenceError,
+    EmailSuppressedError,
     EmailProviderError,
     EmailProviderUnavailableError,
     LeadNotFoundError,
@@ -164,7 +165,7 @@ def render_email_page(
             )
         except EmailProviderUnavailableError as exc:
             st.error(str(exc))
-        except (EmailProviderError, EmailEvidenceError) as exc:
+        except (EmailProviderError, EmailEvidenceError, EmailSuppressedError) as exc:
             st.error(str(exc))
         except (DatabaseError, LeadNotFoundError) as exc:
             logger.exception("Unable to generate an email draft.")
@@ -298,7 +299,12 @@ def render_email_page(
         st.error(_validation_message(exc))
     except EmailDraftNotEditableError as exc:
         st.error(str(exc))
-    except (DatabaseError, EmailDraftNotFoundError, EmailEvidenceError) as exc:
+    except (
+        DatabaseError,
+        EmailDraftNotFoundError,
+        EmailEvidenceError,
+        EmailSuppressedError,
+    ) as exc:
         logger.exception("Unable to save the email draft.")
         st.error(f"Email draft could not be saved: {exc}")
     else:

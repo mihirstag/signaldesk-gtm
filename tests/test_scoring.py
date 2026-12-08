@@ -705,7 +705,7 @@ def test_migration_upgrade_preserves_lead_and_research_records(
 
     initialize_database(database_path)
 
-    assert get_schema_version(database_path) == 6
+    assert get_schema_version(database_path) == 8
     assert leads.get_lead(workspace_id, lead.id).company_id == company.id
     assert (
         ResearchService(database_path, lead_service=leads)

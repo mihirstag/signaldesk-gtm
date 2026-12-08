@@ -72,6 +72,7 @@ class EmailService:
         mode: GenerationMode,
     ) -> GeneratedEmailDraft:
         """Generate with an explicitly chosen mode and validate all evidence links."""
+        self._repository.ensure_lead_not_suppressed(workspace_id, lead_id)
         context = self._repository.get_generation_context(workspace_id, lead_id)
         selected_ids = tuple(selected_evidence_ids)
         if len(selected_ids) != len(set(selected_ids)):

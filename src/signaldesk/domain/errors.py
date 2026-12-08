@@ -57,6 +57,46 @@ class EmailProviderError(RuntimeError):
     """Raised when an optional provider fails or returns invalid content."""
 
 
+class EmailSuppressedError(ValueError):
+    """Raised when an email operation targets a suppressed address."""
+
+
+class CampaignNotFoundError(LookupError):
+    """Raised when a campaign is unavailable in the requested workspace."""
+
+
+class CampaignProspectNotFoundError(LookupError):
+    """Raised when a campaign prospect is unavailable in the requested workspace."""
+
+
+class CampaignDraftNotFoundError(LookupError):
+    """Raised when a campaign draft association is unavailable."""
+
+
+class CampaignConflictError(ValueError):
+    """Raised when a campaign operation conflicts with current state."""
+
+
+class QualificationOverrideRequiredError(ValueError):
+    """Raised when including an unqualified prospect requires a reason."""
+
+
+class CampaignSequenceError(ValueError):
+    """Raised when a sequence cannot make the requested state transition."""
+
+
+class OutreachEventDuplicateError(ValueError):
+    """Raised when an outreach event would duplicate an existing action."""
+
+
+class OutreachImportError(ValueError):
+    """Raised when an outreach CSV cannot be safely parsed or validated."""
+
+
+class OutreachImportConflictError(ValueError):
+    """Raised when outreach data changed after CSV validation."""
+
+
 class DuplicateCompanyDomainError(ValueError):
     """Raised when a workspace already contains the normalized company domain."""
 

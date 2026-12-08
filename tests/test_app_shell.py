@@ -8,6 +8,7 @@ from signaldesk.services.leads import LeadService
 from signaldesk.services.email import EmailService
 from signaldesk.services.scoring import ScoringService
 from signaldesk.services.workspaces import WorkspaceService
+from signaldesk.services.campaigns import CampaignService
 
 def test_sidebar_navigation_renders_research_page(
     monkeypatch,
@@ -162,6 +163,70 @@ def test_email_studio_generates_saves_and_edits_template_draft(
     assert updated.subject_a == "Edited UI subject"
     assert updated.subject_b == "Alternative UI subject"
     assert updated.body == "Edited UI body."
+    assert not app.exception
+
+
+def test_campaigns_ui_creates_campaign_and_opens_workspace_detail(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "signaldesk.sqlite3"
+    monkeypatch.setenv("SIGNALDESK_DB_PATH", str(database_path))
+    app_path = Path(__file__).resolve().parents[1] / "app.py"
+    app = AppTest.from_file(str(app_path)).run(timeout=10)
+
+    app.sidebar.radio[0].set_value("Campaigns & Outreach").run(timeout=10)
+
+    assert app.title[0].value == "Campaigns & Outreach"
+    assert any("Nothing is sent automatically" in item.value for item in app.info)
+    next(
+        element for element in app.text_input if element.label == "Campaign name"
+    ).set_value("UI campaign")
+    next(
+        button for button in app.button if button.label == "Create campaign"
+    ).click().run(timeout=10)
+
+    workspace_id = WorkspaceService(database_path).get_workspace("silicon-bricks").id
+    campaign = CampaignService(database_path).list_campaigns(workspace_id)[0]
+    assert campaign.name == "UI campaign"
+
+    app.radio(key=f"campaign_workspace_section_{workspace_id}").set_value(
+        "Campaign detail"
+    ).run(timeout=10)
+    assert any(element.label == "Campaign" for element in app.selectbox)
+    assert not app.exception
+
+
+def test_analytics_and_deferred_deliverability_navigation(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "signaldesk.sqlite3"
+    monkeypatch.setenv(
+        "SIGNALDESK_DB_PATH",
+        str(database_path),
+    )
+    app_path = Path(__file__).resolve().parents[1] / "app.py"
+    app = AppTest.from_file(str(app_path)).run(timeout=10)
+
+    app.sidebar.radio[0].set_value("Analytics").run(timeout=10)
+
+    assert app.title[0].value == "Analytics"
+    assert any("No leads, saved drafts, or outreach events" in item.value for item in app.info)
+    assert not app.exception
+
+    workspace_id = WorkspaceService(database_path).get_workspace("silicon-bricks").id
+    app.radio(key=f"analytics_date_mode_{workspace_id}").set_value(
+        "Custom range"
+    ).run(timeout=10)
+    assert any(element.label == "From" for element in app.date_input)
+    assert any(element.label == "Through" for element in app.date_input)
+    assert not app.exception
+
+    app.sidebar.radio[0].set_value("Deliverability").run(timeout=10)
+
+    assert app.title[0].value == "Deliverability"
+    assert any("not included in this release" in item.value for item in app.info)
     assert not app.exception
 
 

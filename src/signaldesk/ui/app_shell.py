@@ -15,11 +15,16 @@ from signaldesk.services.imports import ImportService
 from signaldesk.services.research import ResearchService
 from signaldesk.services.scoring import ScoringService
 from signaldesk.services.email import EmailService
+from signaldesk.services.campaigns import CampaignService
+from signaldesk.services.outreach import OutreachService
+from signaldesk.services.analytics import AnalyticsService
 from signaldesk.ui.design_system import DESIGN_CSS
 from signaldesk.ui.lead_management import render_lead_management
 from signaldesk.ui.research_page import render_research_page
 from signaldesk.ui.scoring_page import render_scoring_page
 from signaldesk.ui.email_page import render_email_page
+from signaldesk.ui.campaigns_page import render_campaigns_page
+from signaldesk.ui.analytics_page import render_analytics_page
 from signaldesk.ui.workspace_context import (
     get_active_workspace,
     set_active_workspace,
@@ -50,8 +55,21 @@ PAGES = (
         True,
     ),
     NavigationPage("Email Studio", "Evidence-backed email drafts.", True),
-    NavigationPage("Campaigns & Outreach", "Campaigns and manually recorded events."),
-    NavigationPage("Deliverability", "Sending-domain DNS diagnostics."),
+    NavigationPage(
+        "Campaigns & Outreach",
+        "Workspace-isolated campaigns and manually recorded outreach activity.",
+        True,
+    ),
+    NavigationPage(
+        "Analytics",
+        "Counts and rates from persisted workspace and outreach records.",
+        True,
+    ),
+    NavigationPage(
+        "Deliverability",
+        "DNS diagnostics are deferred from this release.",
+        True,
+    ),
 )
 
 
@@ -62,6 +80,9 @@ def render_app(
     research_service: ResearchService,
     scoring_service: ScoringService,
     email_service: EmailService,
+    campaign_service: CampaignService,
+    outreach_service: OutreachService,
+    analytics_service: AnalyticsService,
 ) -> None:
     """Render implemented workspace, lead-management, research, and scoring workflows."""
     st.markdown(DESIGN_CSS, unsafe_allow_html=True)
@@ -121,6 +142,34 @@ def render_app(
         )
         return
 
+    if page.label == "Campaigns & Outreach":
+        render_campaigns_page(
+            campaign_service,
+            outreach_service,
+            lead_service,
+            scoring_service,
+            email_service,
+            active_workspace.id,
+            active_workspace.name,
+        )
+        return
+
+    if page.label == "Analytics":
+        render_analytics_page(
+            analytics_service,
+            campaign_service,
+            active_workspace.id,
+        )
+        return
+
+    if page.label == "Deliverability":
+        st.info(
+            "DNS deliverability diagnostics are not included in this release. "
+            "SPF, DKIM, DMARC, MX, and inbox-placement checks are deferred; "
+            "SignalDesk does not send email."
+        )
+        return
+
     if page.implemented:
         st.info(
             "No lead or campaign activity is available yet. Later phases will show "
@@ -142,7 +191,7 @@ def _render_sidebar(workspaces: tuple[Workspace, ...]) -> Workspace:
         '<div class="sd-brand-subtitle">Evidence-backed GTM workspace</div>',
         unsafe_allow_html=True,
     )
-    st.sidebar.caption("Phase 5 · Email Studio")
+    st.sidebar.caption("Phase 7 · Analytics")
     st.sidebar.divider()
     current_workspace = get_active_workspace(workspaces, st.session_state)
     selected_workspace_slug = st.sidebar.selectbox(

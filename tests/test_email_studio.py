@@ -720,7 +720,7 @@ def test_migration_six_upgrades_without_losing_existing_leads(
 
     initialize_database(database_path)
 
-    assert get_schema_version(database_path) == 6
+    assert get_schema_version(database_path) == 8
     assert leads.get_lead(workspace_id, lead.id).company_name == company.name
     with database_connection(database_path) as connection:
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -739,8 +739,11 @@ def test_failed_email_migration_rolls_back_tables_and_version(
         shutil.copyfile(path, old_migrations / path.name)
     initialize_database(database_path, old_migrations)
     migrations = list(discover_migrations())
-    email_migration = migrations[-1]
-    migrations[-1] = Migration(
+    email_migration_index = next(
+        index for index, item in enumerate(migrations) if item.version == 6
+    )
+    email_migration = migrations[email_migration_index]
+    migrations[email_migration_index] = Migration(
         version=email_migration.version,
         name=email_migration.name,
         sql=email_migration.sql + "\nTHIS IS NOT VALID SQL;\n",

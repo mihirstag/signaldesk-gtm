@@ -132,4 +132,46 @@ This log records development workflow, consequential implementation decisions, d
 
 **Limitations:** OpenAI behavior was validated with mocked HTTP responses only; a real API key/model request was not made. OpenAI mode intentionally uses the model only to select an exact user-selected evidence claim; all email wording is generated locally to prevent unsupported model-written claims. Existing Phase 3 Requests DNS-rebinding/connection-pinning limitations remain as documented.
 
-**Next step:** Stop for user review. Do not start Phase 6 until separately approved.
+**Next step:** Phase 5 is complete; Phase 6 implementation and verification are recorded below. Stop before Phase 7 until the user approves it.
+
+## Phase 6 — Campaign management and manual outreach
+
+**Scope delivered:** Added migration `007_create_campaigns_and_outreach.sql` without modifying migrations 001–006. The migration adds workspace-constrained campaigns and prospects, a three-step sequence, immutable campaign-specific draft snapshots and approvals, append-only outreach events, import batches, and audited global suppression records. Added typed campaign/outreach models, workspace-scoped repositories and services, CSV preview/import/export, and the Campaigns & Outreach page. Campaign prospect rows retain qualification and score snapshots; non-qualified/not-scored inclusion requires an explicit reason. Sequence operations are manual only. Phase 5 email drafts remain unchanged when associated and approved for a campaign.
+
+**Safety and data decisions:** Composite foreign keys and service/repository scoping validate campaign, lead, contact, draft, sequence, and workspace relationships. Repeated active assignment and duplicate events are rejected. CSV outcomes are previewed and imported transactionally; export omits email, phone, and LinkedIn details. Bounce/unsubscribe creates a global suppression keyed by normalized email and blocks draft/outbound actions in both workspaces. Reactivation requires an audit reason and can be performed only from the source workspace. No email transport, automatic sequence execution, analytics dashboard, or deliverability diagnostics were added.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **156 passed**.
+- Targeted campaign, migration, Email Studio, and app-shell tests — **46 passed**.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
+- Migration tests apply schema version 7 to temporary databases, verify rollback of an invalid migration 007 to version 6, and check foreign-key integrity. The configured application database was not migrated.
+- Pylance diagnostics for the campaign repository and Campaigns & Outreach UI reported no findings.
+- Started Streamlit on `127.0.0.1:8744` using a disposable database. Created a campaign in the UI and inspected its overview, prospect empty state, activity timeline, and global suppression empty state. Stopped the app and removed the temporary database. Stateful suppression reactivation is covered by automated service tests; the manual smoke test did not seed a suppression record.
+- No email was sent, no real provider/network request was made, and no Phase 7 work was started.
+
+**Limitations:** Suppression is global by normalized email, while its record is visible/reactivatable only in the workspace that recorded the source event. Performance analytics remain out of scope until Phase 7. Manual UI smoke testing did not exercise a populated prospect or suppression workflow; those boundaries are covered by automated tests.
+
+**Next step:** Stop for user review. Do not start Phase 7 without approval.
+
+## 2026-12-08 — Submission-focused analytics and release checks
+
+**Scope delivered:** Added typed analytics filters/results, a read-only workspace-scoped SQLite repository query, an analytics service, and a minimal Analytics navigation page. The view supports the active workspace, an optional campaign, and all history or an inclusive custom date range. It displays the eight requested counts, the active ICP threshold, three rates, an empty state, and disclosure based only on explicit synthetic lead/company markers. No migration, table, event type, charting dependency, or external service was added. The Deliverability page now explicitly says DNS diagnostics are deferred and email is not sent by SignalDesk.
+
+**Metric semantics:** Leads are date-filtered by creation time, drafts by creation time, and events by occurrence time. Campaign selection scopes leads to campaign assignments, drafts to campaign associations, and events to their campaign. Qualified leads use the latest saved score from the active workspace ICP at or above its displayed threshold; not-scored leads are excluded. Sent counts include only manually originated `email_sent` events. Reply counts include `reply_received`, `positive_reply`, and `negative_reply`; positive replies are included in the reply count. Each rate divides its event count by manually recorded sent events and is `N/A` when that denominator is zero.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **163 passed**.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q .` — succeeded.
+- `git diff --check` — succeeded.
+- Focused analytics tests cover all requested counts/rates, zero denominator, workspace/campaign isolation, inclusive date boundaries, draft/approval versus sent semantics, imported versus manual sent events, empty data, and explicit synthetic flags versus misleading names.
+- Pylance diagnostics for the new analytics modules and modified app shell reported no findings.
+- Manual Streamlit check used a temporary database on `127.0.0.1:8745`. Analytics displayed zero counts, `N/A` rates, the threshold, and an empty state. Deliverability displayed the explicit deferred message. The server and temporary database were stopped/removed.
+- README setup/run instructions were reviewed. Existing automated UI/service tests cover the component workflow; the manual smoke test did not populate and traverse the entire prospect-to-export workflow. No configured database was migrated, and no email, external API call, DNS lookup, or real prospect interaction occurred.
+
+**Phase status:** Minimal Phase 7 analytics and the focused submission-readiness checks are complete. Phase 8 DNS diagnostics are explicitly deferred; they were not implemented.
+
+**Next step:** Stop for submission review; do not begin DNS diagnostics or additional roadmap work without authorization.

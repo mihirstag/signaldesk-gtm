@@ -2,7 +2,7 @@
 
 ## Status and working agreement
 
-**Status: Phases 0–5 complete; awaiting user review before Phase 6.**
+**Status: Phases 0–7 (minimal analytics) implemented and verified. Phase 8 is deferred; the focused Phase 9 release-readiness pass is complete.**
 
 This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work proceeds in small, testable increments. Each phase must pass its focused tests before the next dependent phase begins. The application code, local database, and secrets remain separate from the user's MCP configuration.
 
@@ -132,70 +132,95 @@ This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work 
 
 ### Phase 6 — Campaigns, approval, events, and suppression
 
+**Status: Implemented and verified.**
+
 **Deliverables**
 
-- Campaign CRUD and workspace ownership.
-- Draft approval and manual outreach-event recording.
-- Supported lifecycle labels, event-history view, and current-state derivation.
-- Global suppression records and checks at draft, approval, and sent-event boundaries.
-- No email-sending function or bulk-send integration.
+- Versioned migration `007_create_campaigns_and_outreach.sql` adds workspace-bound campaigns, prospect assignments, ordered sequence steps, immutable email-draft snapshots/approval, append-only outreach events, import batches, and audited global email suppression. Migrations 001–006 were not modified.
+- Workspace-isolated campaign creation/editing and overview; qualified leads can be assigned, while Not Qualified/Not Scored leads require a saved override reason. Duplicate active assignments and cross-workspace references are rejected.
+- Campaign-specific draft association, immutable content snapshot, explicit approve/reject actions, and separately tracked preparation/approval/export events. The Phase 5 draft remains unchanged.
+- Initial, Follow-up 1, and Follow-up 2 steps with validated delays and explicit start/pause/resume/complete controls. No sequence step is sent automatically.
+- Append-only event history for sent (manual record), replies, positive/negative replies, bounce, unsubscribe, and meeting booked, with duplicate detection and campaign/lead/contact/draft relationships.
+- CSV export contains approved subject/body content and company/campaign identifiers but omits contact email, phone, and LinkedIn details. Outcome CSV import previews validation/duplicates and commits transactionally within the active workspace.
+- Bounce/unsubscribe creates global suppression and blocks drafts and outbound activity across both workspaces. Explicit audited reactivation is limited to the workspace that recorded the source event. Prospect outreach state is derived from current suppression and recorded events.
+- Streamlit Campaigns & Outreach page provides campaign management, prospect assignment, sequence/draft approval, activity timeline, suppression controls, and CSV workflows. No sending, automatic follow-ups, analytics dashboard, or deliverability feature was added.
 
 **Verification**
 
-- Integration tests exercise draft → approved → manually recorded sent → reply/positive reply/meeting and bounce/unsubscribe scenarios.
-- Test that sending cannot be recorded before approval and is blocked for suppressed email addresses across either workspace.
-- Test that unsubscribe and bounce create active suppression; reactivation requires an explicit action.
-- Code-level verification confirms application services contain no mail transport or automatic send path.
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **156 passed**; warnings treated as errors.
+- Targeted campaign, database migration, Email Studio, and app-shell tests — **46 passed**.
+- Tests cover campaign CRUD/isolation, qualification override, duplicate assignment, draft association/snapshots/approval/rejection, sequence validation/transitions, event history/duplicates, suppression across workspaces/reactivation audit, CSV import/export and rollback, migration rollback, and Phase 0–5 regression behavior.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
+- Migration tests upgrade temporary databases through version 7, verify rollback of a failed version-7 migration to version 6, and check foreign-key integrity. The configured application database was not migrated.
+- Pylance diagnostics for `src/signaldesk/ui/campaigns_page.py` and `src/signaldesk/db/repositories/campaigns.py` — no findings.
+- Manual Streamlit verification used a disposable database on `127.0.0.1:8744`: created a campaign, inspected its overview, prospects empty state, activity timeline, and global suppression empty state. The server and temporary database were stopped/removed. The reactivation control is covered by service/UI tests but was not manually exercised with a real suppression record.
+- No email was sent, no OpenAI/network request was made, and no Phase 7 work was started.
+
+**Limitations**
+
+- Email-suppression status is global by normalized address; records are listed and reactivated only from the workspace that recorded their source event.
+- Manual UI smoke testing used empty prospect/activity data; cross-workspace and stateful workflows are verified in automated temporary-database tests.
+- At Phase 6 completion, analytics remained planned for Phase 7; the focused implementation and verification are recorded below.
 
 ### Phase 7 — Analytics from actual records
 
+**Status: Minimal submission-focused analytics implemented and verified. No schema migration was needed.**
+
 **Deliverables**
 
-- Workspace/campaign/date filters and dashboard metric cards/charts.
-- Counts for leads, qualified leads, drafts, sent, replies, positive replies, meetings, and bounces.
-- Bounce, reply, and positive-reply rates with sent-event denominators.
-- Empty-data and synthetic-data labels.
+- Read-only SQLite analytics for the active workspace, an optional workspace-owned campaign, and all history or a custom inclusive UTC date range.
+- Counts for total leads, qualified leads, saved drafts, manually recorded sent events, reply events, positive reply events, meetings booked, and bounces.
+- Qualified leads use the latest saved score for the active ICP rule set and the displayed workspace threshold; leads without a scored fit are excluded.
+- Lead counts filter by lead creation time, draft counts by draft creation time, and event counts by event occurrence time. Campaign selection scopes leads by campaign assignment, drafts by campaign association, and events by campaign ID.
+- Sent counts include only `email_sent` events with `origin = 'manual'`; draft, approval, export, and imported sent records do not count as manually sent. Reply events include `reply_received`, `positive_reply`, and `negative_reply`.
+- Bounce, reply, and positive-reply event rates use manually recorded sent-event counts as the denominator; zero denominators display `N/A`.
+- Synthetic-data disclosure is based only on the explicit `leads.source = 'synthetic_demo'` or `companies.is_synthetic` markers in the selected dataset. No chart or new schema/table was necessary for this minimal view.
 
 **Verification**
 
-- Focused analytics tests with controlled event fixtures verify every count, filter boundary, denominator, zero-denominator `N/A`, and synthetic-data disclosure.
-- Ensure draft/approval events are never counted as sent and no rate depends on opens.
-- No synthetic outreach results are included in seed data.
+- Analytics and navigation tests cover all eight counts, all three rates, date boundaries, workspace/campaign isolation, imported versus manual sent events, non-synthetic name text, explicit synthetic markers, empty results, and `N/A` denominators.
+- Full suite: `.\.venv\Scripts\python.exe -m pytest -q -W error` — **163 passed**; warnings treated as errors.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q .` — succeeded.
+- `git diff --check` — succeeded.
+- Pylance diagnostics for analytics domain, repository, service, UI, and app shell — no findings.
+- Manual Streamlit verification on an isolated temporary database showed all eight zero-valued metric cards, `N/A` rates, the empty state, the displayed ICP threshold, and the explicit Deliverability deferral. No configured database or production/outreach event was used.
 
 ### Phase 8 — Deliverability diagnostics
 
+**Status: Deferred at the user's request; not implemented.**
+
 **Deliverables**
 
-- Bounded DNS checks for SPF, optional selector-specific DKIM, DMARC, and MX.
-- Per-check `found`, `not found`, `lookup error`, and `not checked` states.
-- UI explanation that DNS records do not guarantee inbox placement.
+- No SPF, DKIM, DMARC, MX, DNS, or inbox-placement checks are present in this release.
+- The Deliverability navigation page explicitly states that diagnostics are deferred and that SignalDesk does not send email.
 
 **Verification**
 
-- Tests use a mocked resolver for valid records, missing records, malformed input, and DNS timeouts/errors.
-- Confirm no test sends email and no diagnostic result claims inbox placement.
+- Automated navigation tests and manual UI inspection verify the deferred-status message.
+- No DNS lookups were added or performed.
 
 ### Phase 9 — Integration, usability, and release readiness
 
+**Status: Focused submission-readiness checks completed; no broad redesign or new workflows added.**
+
 **Deliverables**
 
-- Consistent typography, spacing, navigation, responsive layouts, and shared UI states.
-- First complete and demonstrate the Silicon Bricks workflow end to end: lead intake, safe research, separate fit/confidence results, evidence-backed draft, human approval, manual event recording, analytics, and deliverability diagnostics.
-- After that workflow passes, configure the same system with the General Machines — StoreScore ICP defaults and verify its separate workspace workflow.
-- Optional synthetic demo seed command and conspicuous synthetic labels, if a demo dataset is useful.
-- Setup/run instructions and final dependency/version review.
-- End-to-end workflow polish and error-message review.
+- Reviewed README setup/run steps and current local-first/no-send boundaries.
+- Verified navigation routes for analytics and deferred deliverability; existing automated UI coverage remains in place for leads, research, scoring, Email Studio, and campaigns.
+- Verified analytics workspace separation and campaign scoping with temporary-database fixtures.
+- Preserved the existing two-workspace and Phase 0–6 workflows. No demo seed records, external services, or broad UI refactors were added.
 
 **Verification**
 
-- Run the full pytest suite, static checks selected for the final dependency set, and manual Streamlit smoke test.
-- Exercise the Silicon Bricks journey first and then the General Machines journey using an isolated temporary database.
-- Review every dashboard value against persisted rows/events and verify no fabricated performance.
-- Inspect the Git diff for secrets, local databases, raw uploads, MCP configuration changes, and unrelated files.
+- The full regression suite, dependency check, compilation, and whitespace validation passed as recorded above.
+- Manual live UI check used a temporary database and verified analytics empty-state output and the deferred Deliverability message. It did not populate and manually traverse the entire prospect-to-export workflow; its component workflows are covered by existing automated tests.
+- No emails, external API calls, DNS lookups, or real prospect interactions occurred. The configured database, `.agents`, and MCP configuration were untouched.
 
 ## Initial vertical slice
 
-Phases 0–5 are complete. The local workflow includes lead intake, reviewed CSV import, isolated research persistence with mocked website responses, workspace-specific ICP configuration/scoring, and evidence-backed email drafts. General Machines and Silicon Bricks have separate defaults and workspace-isolated records. Wait for user review before beginning Phase 6.
+Phases 0–7 minimal analytics are implemented. The local workflow includes lead intake, reviewed CSV import, isolated research persistence, workspace-specific ICP configuration/scoring, evidence-backed email drafts, campaign-specific approvals, manual outreach tracking, and analytics from saved records. General Machines and Silicon Bricks remain workspace-isolated. Phase 8 deliverability diagnostics are explicitly deferred.
 
 ## Testing strategy
 
@@ -212,4 +237,4 @@ Phases 0–5 are complete. The local workflow includes lead intake, reviewed CSV
 - Do not add user accounts, hosted multi-tenancy, background workers, or deployment infrastructure in the initial local-first release.
 - Do not seed invented analytics or claim that diagnostics guarantee inbox delivery.
 - Keep MCP configuration untouched and outside the app's settings/database paths.
-- Do not begin Phase 6 or any later implementation until the user explicitly authorizes that phase.
+- Do not begin deferred Phase 8 DNS diagnostics or expand the Phase 9 release-readiness work without explicit user authorization.
