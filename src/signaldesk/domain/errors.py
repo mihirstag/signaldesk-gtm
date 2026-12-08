@@ -13,6 +13,14 @@ class CompanyNotFoundError(LookupError):
     """Raised when a company is not available in the requested workspace."""
 
 
+class CompanyWebsiteMissingError(ValueError):
+    """Raised when a company has no website to research."""
+
+
+class ResearchRunNotFoundError(LookupError):
+    """Raised when a research run is unavailable in the requested workspace."""
+
+
 class ContactNotFoundError(LookupError):
     """Raised when a contact does not exist for the requested company."""
 
@@ -23,6 +31,10 @@ class ContactCompanyConflictError(ValueError):
 
 class LeadNotFoundError(LookupError):
     """Raised when a lead is not available in the requested workspace."""
+
+
+class ICPConfigurationNotFoundError(LookupError):
+    """Raised when a workspace has no active ICP configuration."""
 
 
 class DuplicateCompanyDomainError(ValueError):

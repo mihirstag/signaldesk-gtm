@@ -33,12 +33,18 @@ from signaldesk.domain.leads import (
     Lead,
     LeadInput,
 )
+from signaldesk.domain.scoring import ScoringReport
 from signaldesk.services.imports import (
     CSV_COLUMN_FIELDS,
     ImportService,
     infer_header_mapping,
 )
 from signaldesk.services.leads import LeadService
+from signaldesk.services.scoring import ScoringService
+from signaldesk.ui.scoring_components import (
+    render_scoring_breakdown,
+    scoring_table_row,
+)
 
 logger = logging.getLogger("signaldesk.ui.leads")
 RecordT = TypeVar("RecordT", Company, Contact, Lead)
@@ -46,6 +52,7 @@ RecordT = TypeVar("RecordT", Company, Contact, Lead)
 def render_lead_management(
     lead_service: LeadService,
     import_service: ImportService,
+    scoring_service: ScoringService,
     workspace_id: int,
 ) -> None:
     """Render the four Phase 2 prospect-management areas."""
@@ -61,11 +68,11 @@ def render_lead_management(
     )
     try:
         if section == "Companies":
-            _render_companies(lead_service, workspace_id)
+            _render_companies(lead_service, scoring_service, workspace_id)
         elif section == "Contacts":
             _render_contacts(lead_service, workspace_id)
         elif section == "Leads":
-            _render_leads(lead_service, workspace_id)
+            _render_leads(lead_service, scoring_service, workspace_id)
         else:
             _render_csv_import(import_service, workspace_id)
     except DatabaseError as exc:
@@ -73,7 +80,11 @@ def render_lead_management(
         st.error(f"Lead-management data could not be loaded: {exc}")
 
 
-def _render_companies(lead_service: LeadService, workspace_id: int) -> None:
+def _render_companies(
+    lead_service: LeadService,
+    scoring_service: ScoringService,
+    workspace_id: int,
+) -> None:
     st.subheader("Companies")
     all_companies = lead_service.list_companies(workspace_id)
     filters = st.columns((2, 1, 1, 1))
@@ -145,6 +156,24 @@ def _render_companies(lead_service: LeadService, workspace_id: int) -> None:
                 f"Location: {', '.join(part for part in (selected.city, selected.country) if part) or 'Not provided'}"
             )
             st.write(selected.description or "No company description provided.")
+            company_leads = lead_service.list_leads(
+                workspace_id,
+                company_id=selected.id,
+                descending=False,
+            )
+            st.markdown("**Lead qualification and evidence**")
+            if not company_leads:
+                st.caption("No leads are associated with this company yet.")
+            for lead in company_leads:
+                report = scoring_service.get_scoring_report(workspace_id, lead.id)
+                with st.expander(
+                    f"{lead.contact_name or 'Company-only lead'} · "
+                    f"{report.fit.fit_score if report.fit.fit_score is not None else 'Not scored'}"
+                ):
+                    render_scoring_breakdown(
+                        report,
+                        key=f"company_{selected.id}_lead_{lead.id}",
+                    )
 
     st.divider()
     st.markdown("#### Create or edit company")
@@ -381,10 +410,14 @@ def _render_contacts(lead_service: LeadService, workspace_id: int) -> None:
         st.error(f"Contact could not be saved: {exc}")
 
 
-def _render_leads(lead_service: LeadService, workspace_id: int) -> None:
+def _render_leads(
+    lead_service: LeadService,
+    scoring_service: ScoringService,
+    workspace_id: int,
+) -> None:
     st.subheader("Leads")
     companies = lead_service.list_companies(workspace_id)
-    controls = st.columns((2, 1, 1, 1))
+    controls = st.columns((2, 1, 1, 1, 1))
     search = controls[0].text_input("Search leads", key="leads_search")
     source_filter = controls[1].selectbox(
         "Source filter",
@@ -403,36 +436,89 @@ def _render_leads(lead_service: LeadService, workspace_id: int) -> None:
     )
     sort_label = controls[3].selectbox(
         "Sort leads",
-        options=("Newest", "Company", "Contact", "Source"),
+        options=(
+            "Newest",
+            "Company",
+            "Contact",
+            "Source",
+            "ICP Fit Score",
+            "Qualification",
+        ),
         key="leads_sort",
     )
+    qualification_filter = controls[4].selectbox(
+        "Qualification",
+        options=("All statuses", "Qualified", "Not Qualified", "Not Scored"),
+        key="leads_qualification_filter",
+    )
     descending = st.checkbox("Reverse sort order", key="leads_descending", value=True)
-    leads = lead_service.list_leads(
+    server_sort = {
+        "Newest": "created_at",
+        "Company": "company_name",
+        "Contact": "contact_name",
+        "Source": "source",
+        "ICP Fit Score": "created_at",
+        "Qualification": "created_at",
+    }[sort_label]
+    all_leads = lead_service.list_leads(
         workspace_id,
         search=search,
         source=None if source_filter == "All sources" else source_filter,
         company_id=company_filter,
-        sort_by={
-            "Newest": "created_at",
-            "Company": "company_name",
-            "Contact": "contact_name",
-            "Source": "source",
-        }[sort_label],  # type: ignore[arg-type]
+        sort_by=server_sort,  # type: ignore[arg-type]
         descending=descending,
     )
+    score_reports = {
+        lead.id: scoring_service.get_scoring_report(workspace_id, lead.id)
+        for lead in all_leads
+    }
+    leads = tuple(
+        lead
+        for lead in all_leads
+        if qualification_filter == "All statuses"
+        or _qualification_label(score_reports[lead.id])
+        == qualification_filter
+    )
+    if sort_label == "ICP Fit Score":
+        scored = [lead for lead in leads if score_reports[lead.id].fit.fit_score is not None]
+        unscored = [lead for lead in leads if score_reports[lead.id].fit.fit_score is None]
+        scored.sort(
+            key=lambda lead: score_reports[lead.id].fit.fit_score or 0,
+            reverse=descending,
+        )
+        leads = tuple([*scored, *unscored])
+    elif sort_label == "Qualification":
+        order = {"Not Scored": 0, "Not Qualified": 1, "Qualified": 2}
+        leads = tuple(
+            sorted(
+                leads,
+                key=lambda lead: order[_qualification_label(score_reports[lead.id])],
+                reverse=descending,
+            )
+        )
     _show_empty_or_table(
         leads,
         empty_text="No leads match these filters. Create a company before adding a lead.",
         rows=[
             {
-                "Company": lead.company_name,
-                "Contact": lead.contact_name or "Company only",
                 "Source": lead.source,
                 "Created": lead.created_at,
+                **scoring_table_row(
+                    lead.company_name,
+                    lead.contact_name,
+                    score_reports[lead.id],
+                ),
             }
             for lead in leads
         ],
     )
+    for lead in leads:
+        report = score_reports[lead.id]
+        with st.expander(
+            f"Scoring breakdown · {lead.company_name} · "
+            f"{lead.contact_name or 'Company only'}"
+        ):
+            render_scoring_breakdown(report, key=f"lead_{lead.id}")
     if not companies:
         st.info("Create a company before adding leads.")
         return
@@ -754,6 +840,14 @@ def _validation_message(exc: ValidationError) -> str:
         f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
         for error in exc.errors()
     )
+
+
+def _qualification_label(report: ScoringReport) -> str:
+    return {
+        "qualified": "Qualified",
+        "not_qualified": "Not Qualified",
+        "not_scored": "Not Scored",
+    }[report.fit.qualification_status]
 
 
 def _success_and_rerun(message: str) -> None:

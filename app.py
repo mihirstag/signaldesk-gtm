@@ -8,6 +8,8 @@ from signaldesk.db.migration_runner import initialize_database
 from signaldesk.logging_config import configure_logging
 from signaldesk.services.imports import ImportService
 from signaldesk.services.leads import LeadService
+from signaldesk.services.research import ResearchService
+from signaldesk.services.scoring import ScoringService
 from signaldesk.services.workspaces import WorkspaceService
 from signaldesk.ui.app_shell import render_app
 
@@ -30,6 +32,14 @@ def main() -> None:
             workspace_service.ensure_initial_workspaces()
             lead_service = LeadService(settings.database_path)
             import_service = ImportService(settings.database_path)
+            research_service = ResearchService(
+                settings.database_path,
+                lead_service=lead_service,
+            )
+            scoring_service = ScoringService(settings.database_path)
+            scoring_service.ensure_initial_configurations(
+                workspace_service.list_workspaces()
+            )
     except ConfigurationError as exc:
         logger.error("Invalid application configuration: %s", exc)
         st.title("SignalDesk")
@@ -44,7 +54,13 @@ def main() -> None:
         return
 
     configure_logging(settings.log_level)
-    render_app(workspace_service, lead_service, import_service)
+    render_app(
+        workspace_service,
+        lead_service,
+        import_service,
+        research_service,
+        scoring_service,
+    )
 
 
 if __name__ == "__main__":

@@ -12,8 +12,12 @@ from signaldesk.domain.models import Workspace, WorkspaceProfile
 from signaldesk.services.workspaces import WorkspaceService
 from signaldesk.services.leads import LeadService
 from signaldesk.services.imports import ImportService
+from signaldesk.services.research import ResearchService
+from signaldesk.services.scoring import ScoringService
 from signaldesk.ui.design_system import DESIGN_CSS
 from signaldesk.ui.lead_management import render_lead_management
+from signaldesk.ui.research_page import render_research_page
+from signaldesk.ui.scoring_page import render_scoring_page
 from signaldesk.ui.workspace_context import (
     get_active_workspace,
     set_active_workspace,
@@ -33,8 +37,16 @@ PAGES = (
     NavigationPage("Dashboard", "Workspace overview and campaign activity.", True),
     NavigationPage("Workspaces", "Business profiles and workspace configuration.", True),
     NavigationPage("Leads", "Workspace-scoped company, contact, and lead management.", True),
-    NavigationPage("Research", "Public website research and source-backed findings."),
-    NavigationPage("ICP & Scoring", "Editable fit rules and separate evidence confidence."),
+    NavigationPage(
+        "Research",
+        "Public website research and source-backed findings.",
+        True,
+    ),
+    NavigationPage(
+        "ICP & Scoring",
+        "Workspace-specific fit rules and separate evidence confidence.",
+        True,
+    ),
     NavigationPage("Email Studio", "Evidence-backed email drafts."),
     NavigationPage("Campaigns & Outreach", "Campaigns and manually recorded events."),
     NavigationPage("Deliverability", "Sending-domain DNS diagnostics."),
@@ -45,8 +57,10 @@ def render_app(
     workspace_service: WorkspaceService,
     lead_service: LeadService,
     import_service: ImportService,
+    research_service: ResearchService,
+    scoring_service: ScoringService,
 ) -> None:
-    """Render implemented workspace and Phase 2 lead-management workflows."""
+    """Render implemented workspace, lead-management, research, and scoring workflows."""
     st.markdown(DESIGN_CSS, unsafe_allow_html=True)
     try:
         workspaces = workspace_service.list_workspaces()
@@ -74,6 +88,23 @@ def render_app(
         render_lead_management(
             lead_service,
             import_service,
+            scoring_service,
+            active_workspace.id,
+        )
+        return
+
+    if page.label == "Research":
+        render_research_page(
+            research_service,
+            lead_service,
+            active_workspace.id,
+        )
+        return
+
+    if page.label == "ICP & Scoring":
+        render_scoring_page(
+            scoring_service,
+            lead_service,
             active_workspace.id,
         )
         return
@@ -99,7 +130,7 @@ def _render_sidebar(workspaces: tuple[Workspace, ...]) -> Workspace:
         '<div class="sd-brand-subtitle">Evidence-backed GTM workspace</div>',
         unsafe_allow_html=True,
     )
-    st.sidebar.caption("Phase 2 · Lead management")
+    st.sidebar.caption("Phase 4 · ICP configuration and scoring")
     st.sidebar.divider()
     current_workspace = get_active_workspace(workspaces, st.session_state)
     selected_workspace_slug = st.sidebar.selectbox(

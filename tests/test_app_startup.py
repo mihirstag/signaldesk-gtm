@@ -17,6 +17,8 @@ def test_main_validates_settings_before_rendering(monkeypatch) -> None:
     workspace_service = Mock()
     lead_service = Mock()
     import_service = Mock()
+    research_service = Mock()
+    scoring_service = Mock()
 
     monkeypatch.setattr(app.st, "set_page_config", set_page_config)
     monkeypatch.setattr(app.st, "spinner", spinner)
@@ -26,6 +28,16 @@ def test_main_validates_settings_before_rendering(monkeypatch) -> None:
     monkeypatch.setattr(app, "WorkspaceService", Mock(return_value=workspace_service))
     monkeypatch.setattr(app, "LeadService", Mock(return_value=lead_service))
     monkeypatch.setattr(app, "ImportService", Mock(return_value=import_service))
+    monkeypatch.setattr(
+        app,
+        "ResearchService",
+        Mock(return_value=research_service),
+    )
+    monkeypatch.setattr(
+        app,
+        "ScoringService",
+        Mock(return_value=scoring_service),
+    )
     monkeypatch.setattr(app, "render_app", render_app)
 
     app.main()
@@ -34,10 +46,15 @@ def test_main_validates_settings_before_rendering(monkeypatch) -> None:
     spinner.assert_called_once_with("Loading local configuration...")
     configure_logging.assert_has_calls([call(), call("DEBUG")])
     workspace_service.ensure_initial_workspaces.assert_called_once()
+    scoring_service.ensure_initial_configurations.assert_called_once_with(
+        workspace_service.list_workspaces.return_value
+    )
     render_app.assert_called_once_with(
         workspace_service,
         lead_service,
         import_service,
+        research_service,
+        scoring_service,
     )
 
 
@@ -62,6 +79,7 @@ def test_invalid_settings_show_error_without_rendering_app(monkeypatch) -> None:
     monkeypatch.setattr(app.st, "error", show_error)
     monkeypatch.setattr(app.st, "caption", caption)
     monkeypatch.setattr(app, "render_app", render_app)
+    monkeypatch.setattr(app, "ResearchService", Mock())
 
     app.main()
 
@@ -102,6 +120,7 @@ def test_database_initialization_error_is_reported_without_rendering(
         Mock(side_effect=app.DatabaseError("database unavailable")),
     )
     monkeypatch.setattr(app, "render_app", render_app)
+    monkeypatch.setattr(app, "ResearchService", Mock())
 
     app.main()
 

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from signaldesk.domain.leads import CompanyInput, LeadInput
 from signaldesk.services.leads import LeadService
 from signaldesk.services.workspaces import WorkspaceService
 
@@ -128,3 +129,29 @@ def test_lead_ui_is_workspace_scoped(
         or "Create a company before adding leads." in message.value
         for message in app.info
     )
+
+
+def test_lead_list_exposes_fit_score_and_qualification_controls(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    app = _app_for_temp_database(monkeypatch, tmp_path)
+    database_path = tmp_path / "signaldesk.sqlite3"
+    workspace_id = WorkspaceService(database_path).get_workspace("silicon-bricks").id
+    leads = LeadService(database_path)
+    company = leads.create_company(
+        workspace_id,
+        CompanyInput(name="Scored UI Company", industry="Property Developer"),
+    )
+    leads.create_lead(workspace_id, LeadInput(company_id=company.id))
+
+    app.sidebar.radio[0].set_value("Leads").run()
+    _set_radio(app, "Lead management", "Leads")
+
+    assert any(element.label == "Qualification" for element in app.selectbox)
+    assert any(element.label == "Sort leads" for element in app.selectbox)
+    assert any(
+        element.label.startswith("Scoring breakdown · Scored UI Company")
+        for element in app.expander
+    )
+    assert not app.exception

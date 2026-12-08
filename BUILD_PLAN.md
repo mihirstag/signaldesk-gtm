@@ -2,7 +2,7 @@
 
 ## Status and working agreement
 
-**Status: Phases 0–2 complete; awaiting user review. Phase 3 has not started.**
+**Status: Phases 0–4 complete; awaiting user review before Phase 5.**
 
 This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work proceeds in small, testable increments. Each phase must pass its focused tests before the next dependent phase begins. The application code, local database, and secrets remain separate from the user's MCP configuration.
 
@@ -62,6 +62,8 @@ This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work 
 
 ### Phase 3 — Website research and evidence provenance
 
+**Status: Complete.**
+
 **Deliverables**
 
 - URL/DNS/IP validation and safe request configuration.
@@ -74,23 +76,36 @@ This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work 
 - Unit tests for invalid schemes, credentials in URLs, localhost/private/reserved IPs, unsafe DNS results, redirect policy, size/time limits, robots exclusions, and parse failures.
 - Use mocked HTTP/DNS responses for tests; normal automated tests make no real network calls.
 - Confirm a failed or empty fetch creates no fabricated finding and UI presents the failure accurately.
+- Full suite: `.\.venv\Scripts\python.exe -m pytest -q -W error` — 102 passed.
+- Dependency check: `.\.venv\Scripts\python.exe -m pip check` — no broken requirements.
+- Compilation: `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
+- Pylance syntax checks for the new research modules — no syntax errors. Workspace diagnostics reported no findings in Phase 3 files; existing unrelated warnings remain in the lead repository and `tests/test_imports.py`.
+- Streamlit startup and the research UI were verified with an isolated temporary database. No public website was accessed during automated verification.
+- Requests cannot pin the socket to the address returned during the preceding DNS validation. The implementation documents the resulting DNS-rebinding/TOCTOU limitation and does not claim complete SSRF protection.
 
 ### Phase 4 — ICP configuration and explainable scoring
 
+**Status: Complete.**
+
 **Deliverables**
 
-- Workspace-specific, versioned ICP rule sets and editor, with Silicon Bricks' editable defaults configured first.
+- Workspace-specific, versioned ICP rule sets and editor, with distinct editable defaults for General Machines — StoreScore and Silicon Bricks.
 - Deterministic 0–100 ICP Fit Score that evaluates only known signals; unknown rules do not count as misses, and no evaluable criteria produce an explicit not-scored result.
 - Separate Evidence Confidence assessment for evidence coverage, attribution, and freshness; it never contributes to fit.
 - Persisted independent snapshots and per-criterion explanations for both measures.
-- Lead score view with observed data, unknown-data status, evaluated-rule coverage, and source links.
+- Lead and company score views with observed data, unknown-data status, evaluated-rule coverage, and source links.
+- Fingerprint-based recalculation when scoring configuration or relevant lead, company, contact, or research inputs change; previous score snapshots remain inspectable.
 
 **Verification**
 
-- Test each fit criterion, unknown-data exclusion from both numerator and denominator, not-scored behavior when nothing is evaluable, evidence linkage, rule-set versioning, and 0/100 bounds.
-- Verify Evidence Confidence changes do not alter ICP Fit Score and missing public data never reduces fit.
-- Verify rule changes create a new explanation snapshot without modifying earlier snapshots.
-- Configure and validate Silicon Bricks defaults in this phase; apply the General Machines defaults only after the Silicon Bricks end-to-end demonstration passes in Phase 9.
+- Tests cover each fit criterion, unknown-data exclusion from both numerator and denominator, not-scored behavior when nothing is evaluable, evidence linkage/freshness, rule-set versioning, score bounds, recalculation, workspace isolation, migration upgrade, and rollback.
+- Evidence Confidence is calculated and persisted separately and is never included in ICP Fit Score.
+- Full suite: `.\.venv\Scripts\python.exe -m pytest -q -W error` — **120 passed**.
+- Dependency check: `.\.venv\Scripts\python.exe -m pip check` — no broken requirements.
+- Compilation: `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — succeeded.
+- Live Streamlit smoke test used an isolated temporary database. Saved a new Silicon Bricks rule-set version, created a company, contact, and lead, and inspected the lead score breakdown: ICP Fit Score 100, Qualified at threshold 71, evaluated weight 75/100, Evidence Confidence 0, and the unknown project/activity criterion excluded from scoring. The zero confidence correctly reflected the absence of source-backed research in this smoke-test database.
+- Automated Streamlit tests verify configuration save/versioning and score UI rendering. Service/repository and migration tests use temporary SQLite databases; no configured application database was migrated.
+- Phase 5 has not been started.
 
 ### Phase 5 — Email Studio and optional LLM adapter
 
@@ -173,7 +188,7 @@ This plan follows the reviewed product specification in `PROJECT_SPEC.md`. Work 
 
 ## Initial vertical slice
 
-Phases 0–2 are complete. The initial vertical slice is verified in the Silicon Bricks workspace: start the app → create/edit a company, contact, and lead → import a reviewed CSV → retrieve the persisted data. General Machines remains isolated and ready for later configuration. Wait for user review before beginning Phase 3.
+Phases 0–4 are complete. The local workflow includes lead intake, reviewed CSV import, isolated research persistence with mocked website responses, and workspace-specific ICP configuration and scoring. General Machines and Silicon Bricks have separate default rule sets. Wait for user review before beginning Phase 5.
 
 ## Testing strategy
 
@@ -190,4 +205,4 @@ Phases 0–2 are complete. The initial vertical slice is verified in the Silicon
 - Do not add user accounts, hosted multi-tenancy, background workers, or deployment infrastructure in the initial local-first release.
 - Do not seed invented analytics or claim that diagnostics guarantee inbox delivery.
 - Keep MCP configuration untouched and outside the app's settings/database paths.
-- Do not begin Phase 3 or any later implementation until the user explicitly authorizes that phase.
+- Do not begin Phase 5 or any later implementation until the user explicitly authorizes that phase.

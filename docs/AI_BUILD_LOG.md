@@ -75,3 +75,41 @@ This log records development workflow, consequential implementation decisions, d
 - Tests use temporary databases; no configured application database was migrated. No network calls, emails, MCP configuration, or `.agents` files were used or changed.
 
 **Next step:** Stop for user review. Do not start Phase 3 until separately approved.
+
+## 2026-12-08 — Phase 4 ICP configuration and explainable scoring
+
+**Scope delivered:** Added migration `005_create_icp_scoring.sql`, typed scoring models, workspace-scoped scoring persistence and services, versioned ICP configuration for General Machines — StoreScore and Silicon Bricks, score snapshot persistence, and the ICP & Scoring page. Leads and company details now show ICP Fit Score, qualification, evaluated-weight coverage, per-criterion explanations, and a separate Evidence Confidence breakdown. Unknown criteria are excluded from fit calculations; no evaluable criteria produce Not Scored. Evidence is associated only through source-backed Phase 3 research records. Fingerprints trigger recalculation on score reads after relevant configuration, lead, company/contact, or research inputs change; earlier snapshots are retained.
+
+**Implementation decisions:** Kept Evidence Confidence separate from ICP Fit Score; it summarizes evidence coverage, attribution, and freshness and is not a probability. Research older than the configured freshness window is not used as current fit evidence and is explicitly identified. The application does not fabricate evidence or treat missing data as a negative. Rule-set changes create new versions, while score reads refresh stale snapshots on demand; no background worker was introduced. Both workspaces have independent defaults and persisted versions.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **120 passed**.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — completed successfully.
+- Migration tests verify upgrade to version 5, foreign-key integrity, and rollback using temporary SQLite databases.
+- Streamlit manual smoke test used a temporary database. Saved a new Silicon Bricks ICP rule-set version and created a temporary company, contact, and lead. The lead view displayed score 100, Qualified at threshold 71, evaluated weight 75/100, Evidence Confidence 0, and an unknown project/activity criterion excluded from the denominator. The empty evidence result was expected because no research was performed in that isolated smoke test.
+- Automated UI tests cover scoring-page rendering and saving a persistent rule-set version. Scoring and migration tests use temporary databases; no configured application database was migrated.
+- No Phase 5 functionality was implemented. The live smoke test used only the temporary database; the configured application database and MCP configuration were not changed.
+
+**Limitations:** Recalculation is lazy and occurs when scores are read, rather than via a background job. Evidence Confidence is a transparent heuristic, not a statistical likelihood. General Machines and Silicon Bricks defaults are starting ICP hypotheses and remain user-editable.
+
+**Next step:** Stop for user review. Do not start Phase 5 until separately approved.
+
+## 2026-12-08 — Phase 3 website research and evidence provenance
+
+**Scope delivered:** Added migration `004_create_website_research.sql` for research runs, page outcomes, source-backed findings, and finding-source relationships. Added typed research models, workspace-scoped persistence/service layers, strict URL and public DNS validation, a bounded Requests fetcher, fail-closed robots.txt handling, same-origin-only HTML fetching with redirects disabled, static BeautifulSoup extraction, and a Research page with run history, page outcomes, status, and source excerpts. Complete response HTML remains in memory only; the database stores metadata, an optional content digest, and literal source excerpts. No AI summaries, lead scoring, email generation, or Phase 4 functionality were added.
+
+**Safety decisions and limitations:** URL validation rejects non-HTTP(S) schemes, credentials, malformed/local/internal names, non-public IP literals, and DNS answers that include any non-public address. DNS resolution is bounded and repeated before each HTTP request; Requests uses explicit connect/read timeouts, disables redirects, environment proxies, and session authentication/cookies, and only accepts bounded HTML. Robots permission must be established before page requests; unknown robots outcomes fail closed. Requests does not pin the validated DNS address to its socket, so DNS rebinding between validation and connection remains possible. The UI and README explicitly state that the implementation is not complete SSRF protection. No automated test makes a real DNS or HTTP request.
+
+**Verification performed:**
+
+- `.\.venv\Scripts\python.exe -m pytest -q -W error` — **102 passed**.
+- `.\.venv\Scripts\python.exe -m pip check` — `No broken requirements found.`
+- `.\.venv\Scripts\python.exe -m compileall -q app.py src tests` — completed successfully.
+- Pylance syntax checks for the research modules reported no syntax errors. Workspace diagnostics reported no Phase 3 findings; the remaining diagnostics are pre-existing unused imports/parameters in the lead repository and `tests/test_imports.py`.
+- Started Streamlit on `127.0.0.1:8591` with a unique temporary SQLite database. Health and app routes returned HTTP 200. The browser showed Silicon Bricks selected, opened the Research page, and displayed an isolated company with the research action correctly disabled because it had no website. A read-only database check confirmed schema version 4, exactly the two initial workspaces, one temporary test company, no research runs, and no `PRAGMA foreign_key_check` violations. The server and temporary database were stopped/cleaned up after verification.
+- Research service tests used temporary databases and mocked fetch results. URL tests used injected DNS answers, and fetcher tests used mocked Requests sessions. No real website was contacted and no configured application database was migrated.
+- No dependencies were added. No `.agents` files or MCP configuration were changed.
+
+**Next step:** Stop for user review. Do not start Phase 4 until separately approved.
